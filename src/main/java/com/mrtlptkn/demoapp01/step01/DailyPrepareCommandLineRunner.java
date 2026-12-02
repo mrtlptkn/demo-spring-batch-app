@@ -5,6 +5,7 @@ import org.springframework.batch.core.JobExecution;
 import org.springframework.batch.core.JobParameters;
 import org.springframework.batch.core.JobParametersBuilder;
 import org.springframework.batch.core.launch.JobLauncher;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -16,10 +17,11 @@ import java.time.LocalDate;
 
 
 @Component
-//@ConditionalOnProperty(name="batch.run",havingValue = "daily-prepare-step")
+@ConditionalOnProperty(name="batch.run",havingValue = "daily-prepare-step")
 public class DailyPrepareCommandLineRunner implements CommandLineRunner {
 
     private final JobLauncher jobLauncher;
+//    @Qualifier("job1")
     private final Job prepareDailyJob;
 
     public DailyPrepareCommandLineRunner(JobLauncher jobLauncher,Job prepareDailyJob){
