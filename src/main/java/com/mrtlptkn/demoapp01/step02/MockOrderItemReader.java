@@ -18,7 +18,7 @@ public class MockOrderItemReader implements ItemReader<RawOrder> {
             new RawOrder("1003","Canan","190.55","2026-12-02"),
             new RawOrder("1004","Hakan","28.55","2026-12-02"),
             new RawOrder("1005","Hande","32.55","2026-12-02"),
-            new RawOrder("1006","Hande","45.55","2026-12-02"),
+            new RawOrder("1006","Jale","45.55","2026-12-02"),
     };
 
     private  int index = 0;
