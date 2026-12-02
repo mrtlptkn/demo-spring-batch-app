@@ -62,7 +62,6 @@ public class ImportJobConfigV2 {
         };
     }
 
-
     // JdbcBatchItemWriter (2)
     @Bean
     @StepScope
@@ -80,7 +79,6 @@ public class ImportJobConfigV2 {
                         .addValue("runDate", LocalDate.parse(runDate))
                 ).build();
     }
-
 
 
     @Bean
