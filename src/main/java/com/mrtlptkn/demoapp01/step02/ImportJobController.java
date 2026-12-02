@@ -24,18 +24,19 @@ import org.springframework.web.servlet.function.EntityResponse;
 public class ImportJobController {
 
     private final JobLauncher jobLauncher;
-    private final Job importOrderJob;
+    private final Job importOrderJobV2;
 
-    public ImportJobController(JobLauncher jobLauncher, Job importOrderJob){
+
+    public ImportJobController(JobLauncher jobLauncher, Job importOrderJobV2 ){
         this.jobLauncher = jobLauncher;
-        this.importOrderJob = importOrderJob;
+        this.importOrderJobV2 = importOrderJobV2;
     }
 
     @PostMapping
     public ResponseEntity<JobExecution> run(@RequestParam("runDate") String runDate) throws JobInstanceAlreadyCompleteException, JobExecutionAlreadyRunningException, JobParametersInvalidException, JobRestartException {
 
         var params = new JobParametersBuilder().addString("runDate",runDate).toJobParameters();
-        JobExecution execution =  jobLauncher.run(importOrderJob,params);
+        JobExecution execution =  jobLauncher.run(importOrderJobV2,params);
 
         return new ResponseEntity<>(execution, HttpStatus.CREATED);
     }

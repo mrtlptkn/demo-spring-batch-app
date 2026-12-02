@@ -1,0 +1,109 @@
+package com.mrtlptkn.demoapp01.step02;
+
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.Step;
+import org.springframework.batch.core.configuration.annotation.StepScope;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.item.ItemProcessor;
+import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.transaction.PlatformTransactionManager;
+
+import javax.sql.DataSource;
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.time.LocalDate;
+
+@Configuration
+public class ImportJobConfigV2 {
+    // Step için gerekli olan reader,processor ve writer adımlarını tanımlamak
+
+    // Hazır reader ve Writer yapılarının kullanımı
+
+    // FlatFileItemReader (1)
+
+    @Bean
+    @StepScope
+    public FlatFileItemReader<RawOrder> csvItemReader(
+            @Value("${batch.input-dir}") String inputDir,
+            @Value("#{jobParameters['runDate']}") String runDate
+            ){
+        return new FlatFileItemReaderBuilder<RawOrder>()
+                .name("csvItemReader")
+                .resource(new FileSystemResource(Path.of(inputDir,"orders-"+runDate+".csv")))
+                .linesToSkip(1)
+                .delimited()
+                .names("order_id","customer","amount","orderDate")
+                .fieldSetMapper(fs -> new RawOrder(
+                        fs.readString("order_id"),
+                        fs.readString("customer"),
+                        fs.readString("amount"),
+                        fs.readString("orderDate")
+                )).build();
+
+    }
+
+    @Bean
+    @StepScope
+    public ItemProcessor<RawOrder,Order> itemProcessorV2(){
+        return  item -> {
+            return  new Order( Long.parseLong(item.order_id()),item.customer(), new BigDecimal(item.amount()) ,LocalDate.parse(item.orderDate()),LocalDate.now());
+
+        };
+    }
+
+
+    // JdbcBatchItemWriter (2)
+    @Bean
+    @StepScope
+    public JdbcBatchItemWriter<Order> jdbcBatchItemWriter(DataSource dataSource, @Value("#{jobParameters['runDate']}") String runDate){
+        return  new JdbcBatchItemWriterBuilder<Order>()
+                .dataSource(dataSource)
+                .sql("MERGE INTO orders (order_id, customer, amount, order_date, runDate) " +
+                        "KEY (order_id) " +
+                        "VALUES (:order_id, :customer, :amount, :orderDate, :runDate)")
+                .itemSqlParameterSourceProvider(o -> new MapSqlParameterSource()
+                        .addValue("order_id",o.order_id())
+                        .addValue("customer",o.customer())
+                        .addValue("amount",o.amout())
+                        .addValue("orderDate",o.orderDate())
+                        .addValue("runDate", LocalDate.parse(runDate))
+                ).build();
+    }
+
+
+
+    @Bean
+    public Step importOrderStepV2(
+            JobRepository jobRepository,
+            PlatformTransactionManager platformTransactionManager,
+            ItemProcessor<RawOrder,Order> itemProcessorV2,
+            FlatFileItemReader<RawOrder> csvItemReader,
+            JdbcBatchItemWriter<Order> jdbcBatchItemWriter
+            ){
+        return  new StepBuilder("importOrderStepV2",jobRepository)
+                .<RawOrder,Order>chunk(2,platformTransactionManager) // 2'li size olarak alıcam
+                .reader(csvItemReader)
+                .processor(itemProcessorV2)
+                .writer(jdbcBatchItemWriter).build(); // Chunk Oriented Step tanımı
+    }
+    @Bean
+    public Job importOrderJobV2(
+            JobRepository jobRepository,
+            Step  importOrderStepV2){
+        return  new JobBuilder("importOrderJobV2",jobRepository)
+                //.preventRestart() -> Job Restart için kapatır. Default restart açıktır.
+                .start(importOrderStepV2)
+                .build();
+    }
+}
