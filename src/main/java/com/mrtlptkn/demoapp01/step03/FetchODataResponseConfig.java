@@ -20,8 +20,8 @@ public class FetchODataResponseConfig {
     private final RestClient restClient;
     private static  final Logger logger = LoggerFactory.getLogger(FetchODataResponseConfig.class);
 
-    public FetchODataResponseConfig(RestClient restClient){
-        this.restClient = restClient;
+    public FetchODataResponseConfig(RestClient.Builder builder){
+        this.restClient = builder.build();
     }
 
 
