@@ -4,14 +4,11 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.math.BigDecimal;
 
+// Northwind OData JSON alanları ile birebir eşleşir (ProductID, ProductName, UnitPrice, UnitsInStock).
 public record ProductDto(
-        @JsonProperty("product_id")
         Integer ProductID,
-        @JsonProperty("name")
         String ProductName,
-        @JsonProperty("price")
         BigDecimal UnitPrice,
-        @JsonProperty("stock")
         Integer UnitsInStock
 ) {
 }
