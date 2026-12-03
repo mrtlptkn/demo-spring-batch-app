@@ -37,7 +37,7 @@ public class MockOrderItemWriter implements ItemWriter<Order> {
                 .map(order -> new Object[]{
                         order.order_id(),
                         order.customer(),
-                        order.amout(),
+                        order.amount(),
                         order.orderDate(),
                         order.runDate()
                 })

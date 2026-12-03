@@ -8,11 +8,14 @@ import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.batch.core.step.builder.StepBuilder;
 import org.springframework.batch.item.ItemProcessor;
 import org.springframework.batch.item.database.JdbcBatchItemWriter;
+import org.springframework.batch.item.database.JdbcCursorItemReader;
 import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
+import org.springframework.batch.item.database.builder.JdbcCursorItemReaderBuilder;
 import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.FlatFileItemWriter;
 import org.springframework.batch.item.file.FlatFileParseException;
 import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
-import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.batch.item.file.builder.FlatFileItemWriterBuilder;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,7 +24,6 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.web.client.HttpClientErrorException;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
@@ -80,7 +82,7 @@ public class ImportJobConfigV2 {
                 .itemSqlParameterSourceProvider(o -> new MapSqlParameterSource()
                         .addValue("order_id",o.order_id())
                         .addValue("customer",o.customer())
-                        .addValue("amount",o.amout())
+                        .addValue("amount",o.amount())
                         .addValue("orderDate",o.orderDate())
                         .addValue("runDate", LocalDate.parse(runDate))
                 ).build();
@@ -111,16 +113,87 @@ public class ImportJobConfigV2 {
                 .noSkip(TransientDataAccessException.class) // Veri kaynağına erişim ile ilgili bir exception varsa o kaydı atlatma. Çünkü o kayıt doğru olabilir, veritabanı bağlantısı olmadığı için hata almış olabiliriz.
                 .build(); // Chunk Oriented Step tanımı
     }
+
+
+    // Çok fazla kayıt veritabanından yüklenmeyecek ise tüm kayıtları tek seferede okuyup rame almak için mantıklı bir okuma yaklaşımı
+    // Eğer kayıt sayısı fazla ise JdbcCursorItemReader yerine JdbcPagedItemReader kullanımı gerekir. Veriler bu durumda veri tabanında pagedSize kadar sayfalı okunur. Her bir okuma istedeğinde db istek atarak parça parça verileri okur.
+    // Günlük veri çekme işlemleri gibi filtrelemeye bağlı işlemler için ideal
+    // gün sonu raporlarının okunması vs gibi senaryolar.
+
+    @Bean
+    @StepScope
+    public JdbcCursorItemReader<Order> archiveReader(DataSource dataSource, @Value("#{jobParameters['runDate']}") String runDate){
+        LocalDate importDate = LocalDate.parse(runDate);
+
+
+        return  new JdbcCursorItemReaderBuilder<Order>()
+                .name("archiveReader")
+                .dataSource(dataSource)
+                .sql("SELECT * FROM orders WHERE runDate = ? ORDER BY order_id ")
+                .preparedStatementSetter((p) -> p.setObject(1,importDate))
+                .rowMapper((rs,rowNumber) -> new Order(
+                   rs.getLong("order_id"),
+                   rs.getString("customer"),
+                   rs.getBigDecimal("amount"),
+                   rs.getObject("order_date", LocalDate.class),
+                   rs.getObject("runDate", LocalDate.class)
+                )).build();
+    }
+
+
+    @Bean
+    @StepScope
+    public FlatFileItemWriter<Order> archiveWriter(@Value("#{jobParameters['runDate']}") String runDate, @Value("${batch.archive-dir}") String path){
+        return  new FlatFileItemWriterBuilder<Order>()
+                .name("archiveWriter")
+                .resource(new FileSystemResource(Path.of(path,"orders-"+ runDate+ ".csv"))).delimited()
+                .delimiter(",")
+                .names("order_id","customer","amount","orderDate","runDate")
+                .build();
+    }
+
+    @Bean
+    public Step archiveStep(
+            JobRepository jobRepository,
+            PlatformTransactionManager platformTransactionManager,
+            JdbcCursorItemReader<Order> archiveReader,
+            FlatFileItemWriter<Order> archiveWriter,
+            ArchiveItemReaderListener archiveItemReaderListener
+
+    ) {
+        return new StepBuilder("archiveStep",jobRepository)
+                .<Order,Order>chunk(2,platformTransactionManager)
+                .reader(archiveReader)
+                .writer(archiveWriter)
+                .listener(archiveItemReaderListener)
+                //.faultTolerant()
+                //.skipLimit(Integer.MAX_VALUE)
+                //.skip(Exception.class) // genel sınıflar kullanmak tehlikeli
+                .build();
+    }
+
+    // Sequential Flow oldu.
     @Bean
     public Job importOrderJobV2(
             JobRepository jobRepository,
             Step  importOrderStepV2,
+            Step archiveStep,
             ImportJobListener importJobListener
     ){
         return  new JobBuilder("importOrderJobV2",jobRepository)
                 //.preventRestart() -> Job Restart için kapatır. Default restart açıktır.
-                .start(importOrderStepV2)
                 .listener(importJobListener)
+                .start(importOrderStepV2)
+                .next(archiveStep)
+                //.on("FAILED")
+                //.to(archiveStep).end()
                 .build();
     }
+
+    // start(StepA).next(StepB).build(); -> StepA başla StepA completed olunca StepB geç -> Sıralı Akış. StepB failed olması ile StepA ilgilenmez. StepA veya StepB failed olduğu durumda job yeniden restart edilebilir. Herhangi bir step hatasında job Failed olarak işaretlenir.
+
+    // start(StepA).on("FAILED").to(StepB).end().build() -> bu şekilde yazarsak StepA hata alması durumda StepB geçiliş akış koşullu olarak StepB bırakılır, Step B başarılı olursa artık süreç burada sonlanır. Bundan dolayı Step A abonded olarak terkedilmiş olarak işaretledi. Yeniden çalıştırınca sadec StepB failed ise kaldığı yerden devam eder. Eğer StepB completed ise Job Already Exitst hatası alırız.
+
+
+
 }
