@@ -114,10 +114,13 @@ public class ImportJobConfigV2 {
     @Bean
     public Job importOrderJobV2(
             JobRepository jobRepository,
-            Step  importOrderStepV2){
+            Step  importOrderStepV2,
+            ImportJobListener importJobListener
+    ){
         return  new JobBuilder("importOrderJobV2",jobRepository)
                 //.preventRestart() -> Job Restart için kapatır. Default restart açıktır.
                 .start(importOrderStepV2)
+                .listener(importJobListener)
                 .build();
     }
 }
