@@ -10,18 +10,23 @@ import org.springframework.batch.item.ItemProcessor;
 import org.springframework.batch.item.database.JdbcBatchItemWriter;
 import org.springframework.batch.item.database.builder.JdbcBatchItemWriterBuilder;
 import org.springframework.batch.item.file.FlatFileItemReader;
+import org.springframework.batch.item.file.FlatFileParseException;
 import org.springframework.batch.item.file.builder.FlatFileItemReaderBuilder;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.FileSystemResource;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.web.client.HttpClientErrorException;
 
 import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.nio.file.Path;
+import java.sql.BatchUpdateException;
 import java.time.LocalDate;
 
 @Configuration
@@ -53,6 +58,7 @@ public class ImportJobConfigV2 {
 
     }
 
+    // Not: Eğer ItemProcessor buradan kullanırsak herhangi bir InvalidOrder Exception fırlatacak bir senaryo yok. Bu sebeple MockOrderItemProcessor Bean kullanacağız.
     @Bean
     @StepScope
     public ItemProcessor<RawOrder,Order> itemProcessorV2(){
@@ -85,15 +91,25 @@ public class ImportJobConfigV2 {
     public Step importOrderStepV2(
             JobRepository jobRepository,
             PlatformTransactionManager platformTransactionManager,
-            ItemProcessor<RawOrder,Order> itemProcessorV2,
+            MockOrderItemProcessor mockOrderItemProcessor,
             FlatFileItemReader<RawOrder> csvItemReader,
-            JdbcBatchItemWriter<Order> jdbcBatchItemWriter
+            JdbcBatchItemWriter<Order> jdbcBatchItemWriter,
+            ImportOrderJobSkipListener importOrderJobSkipListener
             ){
         return  new StepBuilder("importOrderStepV2",jobRepository)
                 .<RawOrder,Order>chunk(2,platformTransactionManager) // 2'li size olarak alıcam
                 .reader(csvItemReader)
-                .processor(itemProcessorV2)
-                .writer(jdbcBatchItemWriter).build(); // Chunk Oriented Step tanımı
+                .processor(mockOrderItemProcessor)
+                .writer(jdbcBatchItemWriter)
+                .faultTolerant()
+                .listener(importOrderJobSkipListener)
+                .skip(FlatFileParseException.class) // csvfile okuma durumunda hata
+                .skip(BatchUpdateException.class) // Yazma işlemleri hatası
+                .skip(DuplicateKeyException.class) // aynı id kaydı yazmaya çalışırsak
+                .skip(InvalidOrderException.class) // Process ederken oluşan hataları atlatmak için ekledik.
+                .skipLimit(Integer.MAX_VALUE) // kaç kayda kadar atlatma açık kalsın, biz desteklenen maksimum değer kadar bir atlatma yaptık.
+                .noSkip(TransientDataAccessException.class) // Veri kaynağına erişim ile ilgili bir exception varsa o kaydı atlatma. Çünkü o kayıt doğru olabilir, veritabanı bağlantısı olmadığı için hata almış olabiliriz.
+                .build(); // Chunk Oriented Step tanımı
     }
     @Bean
     public Job importOrderJobV2(
