@@ -1,12 +1,16 @@
 package com.mrtlptkn.demoapp01.step05.seed;
 
+import com.mrtlptkn.demoapp01.step05.partition.OrderRangePartition;
+import org.springframework.batch.item.ExecutionContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.web.bind.annotation.PostMapping;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 @Component
@@ -17,9 +21,11 @@ public class MockOrderSeed {
 
     private final JdbcTemplate jdbcTemplate;
 
-    public MockOrderSeed(JdbcTemplate jdbcTemplate){
+
+    public MockOrderSeed(JdbcTemplate jdbcTemplate, OrderRangePartition orderRangePartition){
         this.jdbcTemplate = jdbcTemplate;
     }
+
 
     public int seed(int count){
 
