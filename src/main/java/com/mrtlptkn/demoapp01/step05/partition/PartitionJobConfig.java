@@ -2,6 +2,7 @@ package com.mrtlptkn.demoapp01.step05.partition;
 
 import org.springframework.batch.core.Job;
 import org.springframework.batch.core.Step;
+import org.springframework.batch.core.configuration.annotation.StepScope;
 import org.springframework.batch.core.job.builder.JobBuilder;
 import org.springframework.batch.core.partition.PartitionHandler;
 import org.springframework.batch.core.partition.support.Partitioner;
@@ -35,6 +36,7 @@ public class PartitionJobConfig {
     // Her bir partition için bu tasklet ayrı ayrı çalışır
     // partition sayısı kadar stepExecutionContext atılan partition sayısı kadar workerStepler bu taskleti çalıştırır.
     @Bean
+    @StepScope
     public Tasklet orderPartitionTasklet(
             @Value("#{stepExecutionContext['minId']}") Long minId,
             @Value("#{stepExecutionContext['maxId']}") Long maxId,
@@ -46,10 +48,16 @@ public class PartitionJobConfig {
 
             try {
 
-                jdbcTemplate.update("DELETE FROM customer_totals partition_name ?",partitionName);
+                jdbcTemplate.update("DELETE FROM customer_totals WHERE partition_name = ?", partitionName);
 
-                String sqlQuery = "INSERT INTO customer_totals(run_date,customer,partition_name,total_amount) SELECT CAST(? AS DATE),customer, CAST(? AS VARCHAR(20),SUM(amount) FROM orders WHERE order_id BETWEEN ? AND ?  GROUP BY customer)";
-                int writeCount =  jdbcTemplate.update(sqlQuery,runDate,partitionName,maxId.toString(),minId.toString(),runDate);
+                String sqlQuery = """
+                        INSERT INTO customer_totals (run_date, customer, partition_name, total_amount)
+                        SELECT CAST(? AS DATE), customer, CAST(? AS VARCHAR(20)), SUM(amount)
+                        FROM orders
+                        WHERE order_id BETWEEN ? AND ?
+                        GROUP BY customer
+                        """;
+                int writeCount = jdbcTemplate.update(sqlQuery, runDate, partitionName, minId, maxId);
 
                 contribution.incrementWriteCount(writeCount); // ne kadar yazma yaptıysak sayaçtan bunu güncelledik.
 
