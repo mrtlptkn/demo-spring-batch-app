@@ -23,6 +23,8 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.retry.backoff.ExponentialBackOffPolicy;
+import org.springframework.retry.backoff.FixedBackOffPolicy;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import javax.sql.DataSource;
@@ -76,7 +78,7 @@ public class ImportJobConfigV2 {
     public JdbcBatchItemWriter<Order> jdbcBatchItemWriter(DataSource dataSource, @Value("#{jobParameters['runDate']}") String runDate){
         return  new JdbcBatchItemWriterBuilder<Order>()
                 .dataSource(dataSource)
-                .sql("MERGE INTO orders (order_id, customer, amount, order_date, runDate) " +
+                .sql("MERGE INTO orders(order_id, customer, amount, order_date, runDate) " +
                         "KEY (order_id) " +
                         "VALUES (:order_id, :customer, :amount, :orderDate, :runDate)")
                 .itemSqlParameterSourceProvider(o -> new MapSqlParameterSource()
@@ -98,6 +100,24 @@ public class ImportJobConfigV2 {
             JdbcBatchItemWriter<Order> jdbcBatchItemWriter,
             ImportOrderJobSkipListener importOrderJobSkipListener
             ){
+
+        // Not: Retry işlemleri veri yazma ve işleme gibi süreçlerde devreye alınır.
+        // apiden veri çekerken ki kısım ile read kısmını retry ile step ilgilenmez
+        // Step sadece process ve write işlemlerin anlık kesintiler yani TransientDataAccessException gibi anlık durumlarda devreye alınmalıdır.
+
+        ExponentialBackOffPolicy retryPolicy = new ExponentialBackOffPolicy();
+        retryPolicy.setMaxInterval(3000); // 3s
+        retryPolicy.setInitialInterval(100); // ilk rety sonrası ikinci retry 100ms sonra başlasın
+        retryPolicy.setMultiplier(2);    // Her retry'da bekleme 2 katına çıkar
+
+        // 100ms, 200ms, 400ms, 800ms, 1200ms, 2400ms, 3000ms
+
+        // Bunu gerçek sistemlerde kullanmayalım sabit olduğundan dolayı her 300ms bir retry isteği yapar. ve aynı anda başka threadlerde retry zorlarsa ciddi bir trafik sıkışıklığı yaratır sistemi kitler.
+        //FixedBackOffPolicy fixedBackOffPolicy = new FixedBackOffPolicy();
+        //fixedBackOffPolicy.setBackOffPeriod(300); // her 300ms de bir deneme yap
+
+        // Not: Retry Skip öncesi çalışır.
+
         return  new StepBuilder("importOrderStepV2",jobRepository)
                 .<RawOrder,Order>chunk(2,platformTransactionManager) // 2'li size olarak alıcam
                 .reader(csvItemReader)
@@ -111,6 +131,10 @@ public class ImportJobConfigV2 {
                 .skip(InvalidOrderException.class) // Process ederken oluşan hataları atlatmak için ekledik.
                 .skipLimit(Integer.MAX_VALUE) // kaç kayda kadar atlatma açık kalsın, biz desteklenen maksimum değer kadar bir atlatma yaptık.
                 .noSkip(TransientDataAccessException.class) // Veri kaynağına erişim ile ilgili bir exception varsa o kaydı atlatma. Çünkü o kayıt doğru olabilir, veritabanı bağlantısı olmadığı için hata almış olabiliriz.
+                .retryLimit(5)
+                .retry(TransientDataAccessException.class) // kendi custom Exception sınıflarını fırlattığımız durumlar
+                // .retry(FlatFileParseException.class) // dosyayı okuyamıyorum, skip etmeden önce retry çalışacağı için 10 kere dosyayı okumaya çalışır. Boş bir performans hatası
+                .backOffPolicy(retryPolicy)
                 .build(); // Chunk Oriented Step tanımı
     }
 
