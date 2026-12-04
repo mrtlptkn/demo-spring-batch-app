@@ -1,6 +1,8 @@
 package com.mrtlptkn.demoapp01.step05.partition;
 
+import org.springframework.batch.core.Job;
 import org.springframework.batch.core.Step;
+import org.springframework.batch.core.job.builder.JobBuilder;
 import org.springframework.batch.core.partition.PartitionHandler;
 import org.springframework.batch.core.partition.support.Partitioner;
 import org.springframework.batch.core.partition.support.TaskExecutorPartitionHandler;
@@ -44,12 +46,12 @@ public class PartitionJobConfig {
 
             try {
 
-                jdbcTemplate.update("DELETE FROM customer_totals WHERE run_date ? AND partition_name ?",runDate,partitionName);
+                jdbcTemplate.update("DELETE FROM customer_totals partition_name ?",partitionName);
 
-                String sqlQuery = "INSERT INTO customer_totals(run_date,customer,partition_name,total_amount) SELECT CAST(? AS DATE),customer, CAST(? AS VARCHAR(20),SUM(amount) FROM orders WHERE order_id BETWEEN ? AND ? GROUP BY customer)";
-                int writeCount =  jdbcTemplate.update(sqlQuery,runDate,partitionName,maxId.toString(),minId.toString());
+                String sqlQuery = "INSERT INTO customer_totals(run_date,customer,partition_name,total_amount) SELECT CAST(? AS DATE),customer, CAST(? AS VARCHAR(20),SUM(amount) FROM orders WHERE order_id BETWEEN ? AND ?  GROUP BY customer)";
+                int writeCount =  jdbcTemplate.update(sqlQuery,runDate,partitionName,maxId.toString(),minId.toString(),runDate);
 
-                contribution.incrementWriteCount(writeCount);
+                contribution.incrementWriteCount(writeCount); // ne kadar yazma yaptıysak sayaçtan bunu güncelledik.
 
             } catch (Exception e) {
                 throw new RuntimeException(e);
@@ -90,6 +92,17 @@ public class PartitionJobConfig {
         return new StepBuilder("masterStep",jobRepository)
                 .partitioner("workerStep",orderRangePartition)
                 .partitionHandler(orderRangePartitionHandler).build();
+    }
+
+    // Uyarı: Süreç workerSteplerden başlamaz, masterStep üzerinden belirlenen Partition algoritması ile orderRangePartitionHandler üzerinden parçalama yapılır.
+
+    @Bean
+    public Job partitionJob(
+            JobRepository jobRepository,
+            Step masterStep){
+        return new JobBuilder("partitionJob",jobRepository)
+                .start(masterStep)
+                .build();
     }
 
 }
