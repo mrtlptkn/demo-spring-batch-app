@@ -16,9 +16,11 @@ spring:
   sql:
     init:
       mode: always
-      schema-locations: classpath:sql/orders.sql,classpath:sql/non-critical-products.sql
+      schema-locations: classpath:sql/orders.sql,classpath:sql/non-critical-products.sql,classpath:sql/report.sql
 
 batch:
+  partition:
+    gridSize: 10
   critical-stock-threshold: 25   # Bu sayıdan fazla kayıt atlanırsa kredi kontrolü yapılmaz
   input-dir: ./data/input
   output-dir: ./data/output

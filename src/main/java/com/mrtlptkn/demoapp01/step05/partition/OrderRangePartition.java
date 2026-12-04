@@ -1,5 +1,6 @@
 package com.mrtlptkn.demoapp01.step05.partition;
 
+import org.springframework.batch.core.configuration.annotation.StepScope;
 import org.springframework.batch.core.partition.support.Partitioner;
 import org.springframework.batch.item.ExecutionContext;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -14,6 +15,7 @@ import java.util.Map;
 // gridSize ilede bu işlemin kaç farklı thread bölüneceğini belirleyeceğiz.
 
 @Component
+@StepScope
 public class OrderRangePartition implements Partitioner {
 
     private final JdbcTemplate jdbcTemplate;
